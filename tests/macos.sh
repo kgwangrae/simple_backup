@@ -67,7 +67,10 @@ echo '수정 전 문서' > "$HOME/$file"
 echo 커피 > "$HOME/$accent"
 echo 삭제 > "$HOME/remove.txt"
 echo 보존 > "$HOME/keep.txt"
+echo '폴더로 바뀌기 전' > "$HOME/change"
+mkdir "$HOME/Applications"
 echo 제외 > "$HOME/Library/settings"
+echo 제외 > "$HOME/Applications/tool"
 ln -s Library "$HOME/link"
 run 0 setup "$mock_remote" "$name"
 [[ -s $state/config && -s $slot/.simple-backup-id && -d $files ]]
@@ -83,7 +86,7 @@ run 0 preview
 run 0 sync
 cmp "$HOME/$file" "$files/$file"
 cmp "$HOME/$accent" "$files/$accent"
-[[ -d $files/빈\ 폴더 && ! -e $files/Library && ! -e $files/.simple-backup ]]
+[[ -d $files/빈\ 폴더 && ! -e $files/Library && ! -e $files/Applications && ! -e $files/.simple-backup ]]
 [[ ! -L $files/link && ! -e $files/link ]]
 
 # 미리보기는 삭제하지 않습니다. 새로 제외한 항목은 명시적으로 요청해야 지웁니다.
@@ -94,16 +97,37 @@ echo /keep.txt >> "$state/excludes.txt"
 run 0 preview
 grep -Eq '\*deleting +remove\.txt' <<< "$output"
 [[ -f $files/remove.txt && $(cat "$files/$file") == '수정 전 문서' ]]
+# 미리보기 뒤 파일이 같은 이름의 폴더로 바뀌어도 기존 파일을 복구할 수 있어야 합니다.
+rm "$HOME/change"
+mkdir "$HOME/change"
+echo 새파일 > "$HOME/change/item"
+rmdir "$slot/previous"
+ln -s files "$slot/previous"
+run 1 sync
+[[ -f $files/remove.txt && -f $files/change ]]
+unlink "$slot/previous"
 run 0 sync
 [[ ! -e $files/remove.txt && -f $files/keep.txt ]]
+cp "$slot"/previous/*/remove.txt restored/
+[[ $(cat restored/remove.txt) == 삭제 && $(cat "$slot"/previous/*/"$file") == '수정 전 문서' ]]
+[[ $(cat "$slot"/previous/*/change) == '폴더로 바뀌기 전' && -f $files/change/item ]]
 run 0 preview
 [[ $output != *'*deleting '* && $output != *'>f'* ]]
 run 0 sync
 run 0 preview --delete-excluded
 grep -Eq '\*deleting +keep\.txt' <<< "$output"
 [[ -f $files/keep.txt ]]
-run 0 sync --delete-excluded
+run 2 sync --delete-excluded </dev/null
+[[ -f $files/keep.txt ]]
+run 0 sync --delete-excluded <<< Y
 [[ ! -e $files/keep.txt && -f $HOME/keep.txt ]]
+cmp "$HOME/keep.txt" "$slot"/previous/*/keep.txt
+# 속도 값은 환경마다 다릅니다. 네 가지 측정을 끝내고 임시 파일을 지웠는지만 봅니다.
+if [[ $OSTYPE == darwin* ]]; then
+    run 0 benchmark
+    [[ $output == *seqwrite* && $output == *seqread* && $output == *randwrite* && $output == *randread* ]]
+    [[ -z $(find "$slot" -maxdepth 1 -name '.fio.*' -print) ]]
+fi
 run 0 archive
 tar -xzf "$state"/initial-*.tgz -C unpacked
 cmp "$HOME/$file" "unpacked/$file"
@@ -150,3 +174,22 @@ run 1 sync
 touch "$HOME/.DS_Store"
 run 1 sync
 cmp "held/$file" "$files/$file"
+
+# 홈이 아닌 원본에서는 예시 줄의 #을 지웠을 때만 최상위 두 폴더를 뺍니다.
+docs="$HOME/Documents"
+mkdir -p "$docs/Library" "$docs/Applications" "$docs/sub/Library"
+echo 문서 > "$docs/메모.txt"
+echo 설정 > "$docs/Library/settings"
+echo 앱 > "$docs/Applications/tool"
+echo 유지 > "$docs/sub/Library/nested"
+run 0 setup "$mock_remote" documents "$docs"
+run 0 sync
+cmp "$docs/Library/settings" "$share/documents/files/Library/settings"
+cmp "$docs/Applications/tool" "$share/documents/files/Applications/tool"
+sed -e 's|^#/Library/$|/Library/|' -e 's|^#/Applications/$|/Applications/|' "$state/excludes.txt" > updated
+mv updated "$state/excludes.txt"
+run 0 setup "$mock_remote" filtered "$docs"
+run 0 sync
+[[ ! -e $share/filtered/files/Library && ! -e $share/filtered/files/Applications ]]
+cmp "$docs/sub/Library/nested" "$share/filtered/files/sub/Library/nested"
+cmp "$docs/메모.txt" "$share/filtered/files/메모.txt"

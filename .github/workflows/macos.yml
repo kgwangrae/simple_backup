@@ -16,8 +16,8 @@ jobs:
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
-      - name: Homebrew rsync 설치
-        run: brew install rsync
+      - name: Homebrew로 rsync와 fio 설치
+        run: brew install rsync fio
       - name: 임시 홈에서 미러링·압축·복원 확인 (NFS 연결은 모의)
         run: |
           export PATH="$(brew --prefix rsync)/bin:$PATH"

@@ -6,7 +6,8 @@
 param(
     [Parameter(Mandatory, Position = 0)] [string] $Source,
     [Parameter(Mandatory, Position = 1)] [string] $Destination,
-    [switch] $Copy
+    [switch] $Copy,
+    [switch] $AllowOverwrite
 )
 
 $ErrorActionPreference = 'Stop'
@@ -87,6 +88,13 @@ Write-Host "백업    $dst"
 # Robocopy는 /L로 미리 볼 때는 폴더를 만들지 않고 실제 복사할 때 만듭니다.
 if (-not [IO.Directory]::Exists($dst)) {
     Write-Host '새 백업 폴더입니다. 실제 복사를 시작하면 자동으로 만듭니다.'
+} elseif ($Copy -and -not $AllowOverwrite) {
+    # Robocopy는 덮어쓴 파일의 이전 버전을 남기지 않습니다. 복사 로그를 만들기 전에 확인합니다.
+    $answer = Read-Host '위 백업 폴더의 기존 파일을 더 최신인 원본으로 덮어쓸 수 있습니다. 계속하려면 Y를 입력하세요'
+    if ($answer -ne 'Y') {
+        Write-Host '복사를 취소했습니다.'
+        exit 2
+    }
 }
 if ($Copy) {
     # 실제 백업은 건너뛴 파일(/V)까지 기록하고 실행별로 로그를 보관합니다.

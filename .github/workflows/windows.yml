@@ -37,13 +37,24 @@ jobs:
               if (!$rejected -or (Test-Path -LiteralPath $blocked)) { throw '잘못된 경로에 백업 시도' }
           }
 
+          # README의 첫 실행 명령 두 줄에서 경로만 시험 폴더로 바꿉니다.
+          $examples = @(Select-String -LiteralPath .\README.md -Encoding UTF8 -Pattern '^\.\\backup\.ps1 ' | ForEach-Object { $_.Line })
+          $first = ".\backup.ps1 'D:\내 사진' 'E:\사진 백업'"
+          if ($examples.Count -ne 2 -or $examples[0] -cne $first -or $examples[1] -cne "$first -Copy") {
+              throw 'README의 미리보기·복사 명령을 확인하세요.'
+          }
+          function Invoke-Example([string] $Line) {
+              $script, $arguments = $Line -split ' ', 2
+              & $script $src $dst -Copy:($arguments.EndsWith(' -Copy'))
+          }
+
           # -Copy를 붙인 뒤에만 백업 폴더와 로그가 생겨야 합니다.
           [IO.File]::WriteAllText("$src\여행 사진.txt", 'new')
           [IO.File]::WriteAllText("$src\`$RECYCLE.BIN\skip.txt", 'skip')
-          $preview = .\backup.ps1 "$src\" $dst | Out-String
+          $preview = Invoke-Example $examples[0] | Out-String
           if (!$preview.Contains('여행 사진.txt')) { throw '미리보기에서 한글 파일명 누락' }
           if ((Test-Path -LiteralPath $dst) -or (Test-Path "$env:LOCALAPPDATA\SimpleBackup\Logs")) { throw '미리보기에서 폴더 생성' }
-          .\backup.ps1 "$src\" $dst -Copy
+          Invoke-Example $examples[1]
           if ([IO.File]::ReadAllText("$dst\여행 사진.txt") -ne 'new') { throw '새 파일 복사 오류' }
           if (!(Test-Path "$dst\빈 폴더") -or (Test-Path "$dst\`$RECYCLE.BIN")) { throw '폴더 선택 오류' }
           $log = Get-ChildItem "$env:LOCALAPPDATA\SimpleBackup\Logs\*.log"
@@ -58,13 +69,21 @@ jobs:
               [IO.File]::SetLastWriteTimeUtc("$dst\$offset.txt", $time)
           }
           [IO.File]::WriteAllText("$dst\keep.txt", 'only')
-          .\backup.ps1 $src $dst -Copy
+          # 기존 백업에 쓸 때는 Enter로 취소할 수 있고, 동의한 뒤에도 더 최신인 원본만 반영합니다.
+          function Read-Host { return '' }
+          Invoke-Example $examples[1]
+          if ($LASTEXITCODE -ne 2 -or [IO.File]::ReadAllText("$dst\10.txt") -ne 'saved') { throw '덮어쓰기 취소 실패' }
+          if (@(Get-ChildItem "$env:LOCALAPPDATA\SimpleBackup\Logs\*.log").Count -ne 1) { throw '취소한 복사의 로그 생성' }
+          function Read-Host { return 'y' }
+          Invoke-Example $examples[1]
           foreach ($offset in -10, 0, 10) {
               $expected = if ($offset -gt 0) { 'source' } else { 'saved' }
               if ([IO.File]::ReadAllText("$dst\$offset.txt") -ne $expected) { throw "덮어쓰기 오류 ($offset)" }
               if ([IO.File]::ReadAllText("$src\$offset.txt") -ne 'source') { throw '원본 변경' }
           }
           if ([IO.File]::ReadAllText("$dst\keep.txt") -ne 'only') { throw '백업에만 있던 파일 변경' }
+          Remove-Item Function:\Read-Host
+          .\backup.ps1 "$src\" $dst -Copy -AllowOverwrite
           [IO.File]::Copy("$dst\여행 사진.txt", "$base\복원.txt")
           if ([IO.File]::ReadAllText("$base\복원.txt") -ne 'new') { throw '복원한 파일 내용 불일치' }
           '@ | Set-Content -LiteralPath $test -Encoding utf8BOM

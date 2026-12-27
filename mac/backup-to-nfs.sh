@@ -177,30 +177,50 @@ options+=(--delete-after --no-whole-file --partial-dir=.rsync-partial --info=pro
 if [[ $OSTYPE == darwin* ]]; then options+=("--iconv=utf-8-mac,utf-8"); fi
 if [[ ${2-} == --delete-excluded ]]; then
     options+=(--delete-excluded)
-    echo '주의  제외 목록에 해당하는 기존 사본까지 삭제 대상에 넣습니다.'
+    echo '주의  제외한 파일도 files에서 빠집니다. 이전 사본은 NAS의 previous에 남습니다.'
 fi
 if [[ $action == preview ]]; then
     options+=(--dry-run)
-    echo '미리보기입니다. *deleting은 동기화할 때 NAS에서 지울 항목입니다.'
+    echo '미리보기입니다. *deleting은 다음 동기화 때 files에서 지울 항목입니다.'
 else
-    echo '동기화합니다. 원본에서 없어진 항목은 NAS에서도 지웁니다.'
+    echo '원본에서 지운 파일은 files에서도 지웁니다. 삭제·교체 전 파일은 previous에 보관합니다.'
 fi
 echo "대상  ${remote%/}/$name/files"
+if [[ $action == sync && ${2-} == --delete-excluded ]]; then
+    printf '모든 제외 규칙을 기존 사본에도 적용할까요? 계속하려면 Y를 입력하세요. '
+    if ! IFS= read -r answer || [[ $answer != [Yy] ]]; then
+        echo '동기화를 취소했습니다.'
+        exit 2
+    fi
+fi
 connect_nfs
 attempt=1
 while :; do
     check_source
     check_target
+    # 재시도 중 같은 파일을 다시 교체해도 처음 사본이 남도록 매번 새 위치를 씁니다.
+    transfer=("${options[@]}")
+    if [[ $action == sync ]]; then
+        [[ ! -L $slot/previous ]] || fail '이전 사본을 보관할 previous가 링크입니다. NAS 폴더를 확인하세요.'
+        mkdir -p "$slot/previous" || fail 'previous 폴더를 만들 수 없습니다. NAS 쓰기 권한을 확인하세요.'
+        saved=$(mktemp -d "$slot/previous/$(date +%Y%m%d-%H%M%S)-XXXXXXXX") ||
+            fail '이전 사본을 보관할 수 없습니다. NAS 권한과 여유 공간을 확인하세요.'
+        transfer+=(--backup-dir="$saved")
+    fi
     echo "$(date '+%F %T')  전송 시도 $attempt"
-    if (cd -P "$data" && "$rsync_bin" "${options[@]}" "$src/" ./); then
+    code=0
+    (cd -P "$data" && "$rsync_bin" "${transfer[@]}" "$src/" ./) || code=$?
+    if [[ $action == sync ]]; then
+        # 비어 있을 때만 지웁니다. 실패한 전송에서도 이미 옮긴 파일이 있을 수 있습니다.
+        rmdir "$saved" 2>/dev/null || echo "이전 사본 위치  $name/previous/${saved##*/}"
+    fi
+    if [[ $code == 0 ]]; then
         if [[ $action == preview ]]; then
             echo "미리보기를 마쳤습니다. 삭제 목록 확인 후 bash backup-to-nfs.sh sync${2:+ $2} 를 실행하세요."
         else
             echo '동기화를 마쳤습니다.'
         fi
         break
-    else
-        code=$?
     fi
 
     # 연결 오류는 간격을 늘려 재시도하되, 권한과 용량 문제는 오래 반복하지 않습니다.
