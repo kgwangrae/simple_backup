@@ -69,20 +69,29 @@ $options = @(
 Write-Host "원본    $src"
 Write-Host "백업    $dst"
 if ($Copy) {
-    # 건너뛴 파일(/V)도 기록합니다. 한글 파일명을 읽을 수 있도록 유니코드 로그를 씁니다.
+    # 실제 백업은 건너뛴 파일(/V)까지 기록하고 실행별로 로그를 보관합니다.
     [void] [System.IO.Directory]::CreateDirectory($logDir)
     $logFile = Join-Path $logDir "backup-$(Get-Date -Format 'yyyyMMdd-HHmmss-fff').log"
-    $options += '/V', "/UNILOG:$logFile"
+    $options += '/V'
     Write-Host "복사 중입니다. 로그 위치  $logFile"
 } else {
-    # /L은 목록만 표시합니다. 미리보기에는 별도 로그를 남기지 않습니다.
+    # /L은 목록만 만듭니다. 미리보기 결과는 화면에 표시한 뒤 지웁니다.
     $options += '/L'
-    Write-Host '미리보기입니다. 실제 복사할 때는 원본이 더 최신이면 덮어쓰고, 백업에만 있는 파일은 남깁니다.'
+    Write-Host '미리보기 목록을 만드는 중입니다. 실제 복사할 때는 원본이 더 최신이면 덮어쓰고, 백업에만 있는 파일은 남깁니다.'
+    $logFile = [IO.Path]::GetTempFileName()
 }
 
-& "$env:SystemRoot\System32\robocopy.exe" $src $dst @options
-$code = $LASTEXITCODE
+# Robocopy가 콘솔에 바로 쓰면 영문 Windows에서 한글이 ?로 바뀔 수 있습니다.
+# 미리보기도 유니코드 로그로 받아 PowerShell에서 한 줄씩 출력합니다.
+try {
+    $notice = & "$env:SystemRoot\System32\robocopy.exe" $src $dst @options "/UNILOG:$logFile"
+    $code = $LASTEXITCODE
+    if (-not $Copy) { Get-Content -LiteralPath $logFile -Encoding Unicode }
+} finally {
+    if (-not $Copy) { [IO.File]::Delete($logFile) }
+}
 if ($code -lt 0 -or $code -ge 8) {
+    $notice
     if ($Copy) { throw "백업을 마치지 못했습니다. 오류를 확인한 뒤 다시 실행하세요. (코드 $code) $logFile" }
     throw "미리보기를 마치지 못했습니다. 위의 오류를 확인하세요. (코드 $code)"
 }

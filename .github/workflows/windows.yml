@@ -33,7 +33,8 @@ jobs:
           # 첫 실행은 목록만 보여 주고, -Copy를 붙인 뒤에만 파일과 로그가 생겨야 합니다.
           [IO.File]::WriteAllText("$src\여행 사진.txt", 'new')
           [IO.File]::WriteAllText("$src\`$RECYCLE.BIN\skip.txt", 'skip')
-          .\backup.ps1 "$src\" $dst
+          $preview = .\backup.ps1 "$src\" $dst | Out-String
+          if (!$preview.Contains('여행 사진.txt')) { throw '미리보기에서 한글 파일명 누락' }
           if ((Get-ChildItem -LiteralPath $dst -Force) -or (Test-Path "$env:LOCALAPPDATA\SimpleBackup\Logs")) { throw '미리보기에서 파일 생성' }
           .\backup.ps1 "$src\" $dst -Copy
           if ([IO.File]::ReadAllText("$dst\여행 사진.txt") -ne 'new') { throw '새 파일 복사 오류' }
