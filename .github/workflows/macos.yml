@@ -1,0 +1,26 @@
+name: Mac NFS 백업
+on:
+  push:
+    paths: [mac/**, tests/macos.sh, .github/workflows/macos.yml]
+  pull_request:
+    paths: [mac/**, tests/macos.sh, .github/workflows/macos.yml]
+
+permissions:
+  contents: read
+
+jobs:
+  backup:
+    runs-on: macos-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Homebrew rsync 설치
+        run: brew install rsync
+      - name: 임시 홈에서 미러링·압축·복원 확인 (NFS 연결은 모의)
+        run: |
+          export PATH="$(brew --prefix rsync)/bin:$PATH"
+          /bin/bash --version
+          rsync --version
+          /bin/bash tests/macos.sh

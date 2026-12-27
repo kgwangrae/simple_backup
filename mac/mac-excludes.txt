@@ -1,0 +1,40 @@
+# 이 파일은 처음 등록할 때 ~/.simple-backup/excludes.txt로 복사됩니다.
+# 이후에는 개인 사본만 편집하세요. 줄의 맨 앞 / 는 선택한 원본의 최상위입니다.
+# /Library/와 /Applications/는 홈 전체를 등록했을 때만 스크립트에서 제외합니다.
+
+# macOS가 만드는 임시 파일과 휴지통
+.DS_Store
+._*
+.Spotlight-V100/
+.fseventsd/
+.Trashes/
+.Trash/
+.TemporaryItems/
+.DocumentRevisions-V100/
+
+# 파일 수가 많은 개발 캐시와 다시 설치할 수 있는 환경
+node_modules/
+.venv/
+__pycache__/
+*.pyc
+.ipynb_checkpoints/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.cache/
+.npm/_cacache/
+.gradle/caches/
+.gradle/daemon/
+.m2/repository/
+.conda/pkgs/
+
+# 재생성할 수 있거나 다른 곳에 별도로 보관한 경우에만 앞의 #을 지우세요.
+#*.photoslibrary/
+#*.log
+#*.bak
+#build/
+#dist/
+#target/
+#venv/
+#/.ollama/models/
+#/.local/share/Trash/

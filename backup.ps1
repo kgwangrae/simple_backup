@@ -17,12 +17,27 @@ if ($env:OS -ne 'Windows_NT') {
     throw 'Windows에서 PowerShell을 열고 실행하세요.'
 }
 
-function Get-BackupFolder([string] $Path) {
-    # 외장 드라이브 문자가 바뀌었을 때 엉뚱한 곳에 새 폴더를 만들지 않도록 양쪽을 먼저 확인합니다.
+function Get-BackupFolder([string] $Path, [switch] $AllowNew) {
     # -LiteralPath는 [여행] 같은 폴더 이름을 검색 패턴으로 해석하지 않습니다.
-    $folder = Get-Item -LiteralPath $Path -Force -ErrorAction SilentlyContinue
-    if ($folder -isnot [System.IO.DirectoryInfo]) {
-        throw "폴더를 열 수 없습니다. 드라이브 연결과 경로를 확인하고 없는 폴더는 먼저 만드세요. ($Path)"
+    $folder = $null
+    $leaf = $null
+    try {
+        $folder = Get-Item -LiteralPath $Path -Force
+    } catch [System.Management.Automation.ItemNotFoundException] {
+        if (-not $AllowNew) { throw "원본 폴더를 열 수 없습니다. 경로를 확인하세요. ($Path)" }
+        # 새 백업 폴더는 마지막 한 단계만 허용합니다. 상대 경로는 현재 PowerShell 위치에서 풉니다.
+        $provider = $drive = $null
+        $fullPath = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($Path, [ref] $provider, [ref] $drive)
+        if ($provider.Name -ne 'FileSystem') { throw "백업할 드라이브의 폴더를 지정하세요. ($Path)" }
+        $target = [IO.DirectoryInfo]::new($fullPath)
+        $folder = $target.Parent
+        $leaf = $target.Name
+        if (!$leaf -or $leaf.IndexOfAny([IO.Path]::GetInvalidFileNameChars()) -ge 0 -or $leaf -match '[. ]$') {
+            throw "백업 폴더 이름을 확인하세요. ($Path)"
+        }
+    }
+    if ($folder -isnot [IO.DirectoryInfo] -or -not $folder.Exists) {
+        throw "폴더를 열 수 없습니다. 드라이브 연결과 원본 및 백업 상위 폴더를 확인하세요. ($Path)"
     }
 
     # /XJ는 복사 중 만나는 정션을 제외합니다. 시작 경로 자체가 링크를 거치는 경우도 확인합니다.
@@ -32,13 +47,14 @@ function Get-BackupFolder([string] $Path) {
         }
     }
 
+    if ($leaf) { return [IO.Path]::Combine($folder.FullName, $leaf) }
     # 끝의 \가 공백 경로를 감싼 따옴표와 겹치지 않게 합니다. D:\는 그대로 둡니다.
     if ($null -eq $folder.Parent) { return $folder.FullName }
     return $folder.FullName.TrimEnd('\')
 }
 
 $src = Get-BackupFolder $Source
-$dst = Get-BackupFolder $Destination
+$dst = Get-BackupFolder $Destination -AllowNew
 
 # '사진'과 '사진 모음'은 허용하되, 원본 안에 백업을 만들거나 그 반대로 복사하지 않습니다.
 $from = $src.TrimEnd('\') + '\'
@@ -56,9 +72,9 @@ $logDir = Join-Path $env:LOCALAPPDATA 'SimpleBackup\Logs'
 $options = @(
     # 빈 폴더까지 복사하고 백업에만 남은 파일은 지우지 않습니다. 파일과 폴더의 속성·시각을 유지합니다.
     '/E', $mode, '/COPY:DAT', '/DCOPY:DAT'
-    # 16개 스레드로 복사합니다. 실패한 파일은 1초 뒤 한 번만 다시 시도합니다.
+    # 여러 파일을 동시에 복사하고, 한 파일의 오류로 오래 기다리지 않도록 재시도는 한 번만 합니다.
     '/MT:16', '/R:1', '/W:1'
-    # 수정 시각을 2초 단위로 비교합니다. 백업이 더 최신이거나 시각이 같으면 크기가 달라도 건너뜁니다.
+    # 장치마다 시각 정밀도가 달라 2초 정도의 차이는 허용합니다. 그사이 고친 파일은 크기가 달라도 건너뛸 수 있습니다.
     '/FFT', '/XO', '/XC'
     # 정션·시스템 폴더·휴지통·로그 폴더를 뺍니다. 작은따옴표로 감싸야 $가 그대로 전달됩니다.
     '/XJ', '/XD', 'System Volume Information', '$RECYCLE.BIN', $logDir
@@ -68,6 +84,10 @@ $options = @(
 
 Write-Host "원본    $src"
 Write-Host "백업    $dst"
+# Robocopy는 /L로 미리 볼 때는 폴더를 만들지 않고 실제 복사할 때 만듭니다.
+if (-not [IO.Directory]::Exists($dst)) {
+    Write-Host '새 백업 폴더입니다. 실제 복사를 시작하면 자동으로 만듭니다.'
+}
 if ($Copy) {
     # 실제 백업은 건너뛴 파일(/V)까지 기록하고 실행별로 로그를 보관합니다.
     [void] [System.IO.Directory]::CreateDirectory($logDir)
