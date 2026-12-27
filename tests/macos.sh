@@ -89,6 +89,8 @@ cmp "$HOME/$accent" "$files/$accent"
 [[ -d $files/빈\ 폴더 && ! -e $files/Library && ! -e $files/Applications && ! -e $files/.simple-backup ]]
 [[ ! -L $files/link && ! -e $files/link ]]
 
+[[ ! -e $slot/previous ]]
+
 # 미리보기는 삭제하지 않습니다. 새로 제외한 항목은 명시적으로 요청해야 지웁니다.
 echo 짧게 > "$HOME/$file"
 touch -t 200101011200 "$HOME/$file"
@@ -97,23 +99,22 @@ echo /keep.txt >> "$state/excludes.txt"
 run 0 preview
 grep -Eq '\*deleting +remove\.txt' <<< "$output"
 [[ -f $files/remove.txt && $(cat "$files/$file") == '수정 전 문서' ]]
-# 미리보기 뒤 파일이 같은 이름의 폴더로 바뀌어도 기존 파일을 복구할 수 있어야 합니다.
+# 지운 파일은 동기화 전에 꺼내고, 파일이 폴더로 바뀌는 경우도 확인합니다.
+cp "$files/remove.txt" restored/
 rm "$HOME/change"
 mkdir "$HOME/change"
 echo 새파일 > "$HOME/change/item"
-rmdir "$slot/previous"
-ln -s files "$slot/previous"
-run 1 sync
-[[ -f $files/remove.txt && -f $files/change ]]
-unlink "$slot/previous"
 run 0 sync
-[[ ! -e $files/remove.txt && -f $files/keep.txt ]]
-cp "$slot"/previous/*/remove.txt restored/
-[[ $(cat restored/remove.txt) == 삭제 && $(cat "$slot"/previous/*/"$file") == '수정 전 문서' ]]
-[[ $(cat "$slot"/previous/*/change) == '폴더로 바뀌기 전' && -f $files/change/item ]]
+[[ ! -e $files/remove.txt && -f $files/keep.txt && ! -e $slot/previous ]]
+[[ $(cat restored/remove.txt) == 삭제 ]]
+cmp "$HOME/$file" "$files/$file"
+cmp "$HOME/change/item" "$files/change/item"
 run 0 preview
 [[ $output != *'*deleting '* && $output != *'>f'* ]]
 run 0 sync
+# 과거에 만든 보관 폴더는 동기화 대상 밖에 있습니다.
+mkdir "$slot/previous"
+echo 기존자료 > "$slot/previous/old.txt"
 run 0 preview --delete-excluded
 grep -Eq '\*deleting +keep\.txt' <<< "$output"
 [[ -f $files/keep.txt ]]
@@ -121,7 +122,9 @@ run 2 sync --delete-excluded </dev/null
 [[ -f $files/keep.txt ]]
 run 0 sync --delete-excluded <<< Y
 [[ ! -e $files/keep.txt && -f $HOME/keep.txt ]]
-cmp "$HOME/keep.txt" "$slot"/previous/*/keep.txt
+[[ $(ls -A "$slot/previous") == old.txt ]]
+[[ $(cat "$slot/previous/old.txt") == 기존자료 ]]
+
 # 속도 값은 환경마다 다릅니다. 네 가지 측정을 끝내고 임시 파일을 지웠는지만 봅니다.
 if [[ $OSTYPE == darwin* ]]; then
     run 0 benchmark
