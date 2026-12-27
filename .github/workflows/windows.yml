@@ -1,0 +1,66 @@
+name: Windows 폴더 백업
+on:
+  push:
+    paths: [backup.ps1, .github/workflows/windows.yml]
+
+permissions:
+  contents: read
+
+jobs:
+  backup:
+    runs-on: windows-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Windows PowerShell 5.1과 PowerShell 7에서 미리보기와 실제 복사 확인
+        shell: pwsh
+        run: |
+          # Windows PowerShell 5.1도 한글 경로를 그대로 읽도록 시험 파일에 UTF-8 BOM을 붙입니다.
+          $test = Join-Path $env:RUNNER_TEMP 'check-backup.ps1'
+          @'
+          $ErrorActionPreference = 'Stop'
+          $base = Join-Path $env:RUNNER_TEMP ([guid]::NewGuid().ToString())
+          $env:LOCALAPPDATA = Join-Path $base '로그 위치'
+          $src = Join-Path $base '내 사진 [1]'
+          $dst = Join-Path $base '사진 백업'
+          foreach ($path in $src, $dst, "$src\빈 폴더", "$src\`$RECYCLE.BIN") {
+              [void] [IO.Directory]::CreateDirectory($path)
+          }
+
+          # 첫 실행은 목록만 보여 주고, -Copy를 붙인 뒤에만 파일과 로그가 생겨야 합니다.
+          [IO.File]::WriteAllText("$src\여행 사진.txt", 'new')
+          [IO.File]::WriteAllText("$src\`$RECYCLE.BIN\skip.txt", 'skip')
+          .\backup.ps1 "$src\" $dst
+          if ((Get-ChildItem -LiteralPath $dst -Force) -or (Test-Path "$env:LOCALAPPDATA\SimpleBackup\Logs")) { throw '미리보기에서 파일 생성' }
+          .\backup.ps1 "$src\" $dst -Copy
+          if ([IO.File]::ReadAllText("$dst\여행 사진.txt") -ne 'new') { throw '새 파일 복사 오류' }
+          if (!(Test-Path "$dst\빈 폴더") -or (Test-Path "$dst\`$RECYCLE.BIN")) { throw '폴더 선택 오류' }
+          $log = Get-ChildItem "$env:LOCALAPPDATA\SimpleBackup\Logs\*.log"
+          if (!$log -or ![IO.File]::ReadAllText($log.FullName).Contains('여행 사진.txt')) { throw '한글 파일명 로그 누락' }
+
+          # 각 파일의 시각을 명시해 파일 시스템의 시각 정밀도나 실행 속도에 의존하지 않습니다.
+          $time = [datetime]::UtcNow.Date
+          foreach ($offset in -10, 0, 10) {
+              [IO.File]::WriteAllText("$src\$offset.txt", 'source')
+              [IO.File]::WriteAllText("$dst\$offset.txt", 'saved')
+              [IO.File]::SetLastWriteTimeUtc("$src\$offset.txt", $time.AddSeconds($offset))
+              [IO.File]::SetLastWriteTimeUtc("$dst\$offset.txt", $time)
+          }
+          [IO.File]::WriteAllText("$dst\keep.txt", 'only')
+          .\backup.ps1 $src $dst -Copy
+          foreach ($offset in -10, 0, 10) {
+              $expected = if ($offset -gt 0) { 'source' } else { 'saved' }
+              if ([IO.File]::ReadAllText("$dst\$offset.txt") -ne $expected) { throw "덮어쓰기 오류 ($offset)" }
+              if ([IO.File]::ReadAllText("$src\$offset.txt") -ne 'source') { throw '원본 변경' }
+          }
+          if ([IO.File]::ReadAllText("$dst\keep.txt") -ne 'only') { throw '백업에만 있던 파일 변경' }
+          '@ | Set-Content -LiteralPath $test -Encoding utf8BOM
+
+          foreach ($shell in 'powershell.exe', 'pwsh.exe') {
+              Write-Host "시험 환경  $shell"
+              & $shell -NoProfile -NonInteractive -File $test
+              if ($LASTEXITCODE -ne 0) { throw "$shell 백업 시험 실패" }
+          }

@@ -1,4 +1,53 @@
-## Simple backup script using Robocopy on Windows
+# 폴더 백업
 
-- Just for my laptop...
-- Should run as administrator.
+사진이나 문서를 외장 드라이브에 한 번 백업해 두면 다음부터는 **새 파일과 원본이 더 최신인 파일**만 복사합니다. 원본에서 지운 파일은 백업에 남습니다. 같은 파일을 덮어쓰면 이전 버전은 남지 않습니다.
+
+## Windows에서 백업하기
+
+GitHub에서 [backup.ps1](backup.ps1)을 열고 **Download raw file**(↓)을 눌러 파일 하나만 받으세요. Windows 기본 도구인 PowerShell 5.1과 Robocopy로 실행할 수 있습니다. PowerShell 7도 지원합니다.
+
+1. 외장 드라이브에 백업 전용 폴더를 하나 만드세요. 예를 들어 원본이 `D:\내 사진`이라면 백업은 `E:\사진 백업`으로 정합니다.
+2. 스크립트를 저장한 폴더에서 PowerShell을 열고 아래 두 경로를 바꿔 실행하세요. **앞이 원본, 뒤가 백업**입니다. 아직 파일은 복사하지 않습니다.
+
+   ```powershell
+   .\backup.ps1 'D:\내 사진' 'E:\사진 백업'
+   ```
+
+3. 탐색기에서 외장 드라이브의 **이름과 문자**를 확인하고 미리보기 목록을 살펴보세요. 백업에만 있는 항목(`*EXTRA`)도 목록에 보일 수 있습니다. 그대로 남는 파일입니다.
+4. 위쪽 화살표(↑)로 방금 쓴 명령을 불러와 끝에 `-Copy`를 붙이면 복사가 시작됩니다.
+
+   ```powershell
+   .\backup.ps1 'D:\내 사진' 'E:\사진 백업' -Copy
+   ```
+
+`D:\내 사진\여행\바다.jpg`는 `E:\사진 백업\여행\바다.jpg`에 저장됩니다. 처음에는 파일 몇 개로 시험하고 백업한 파일을 직접 열어 보세요.
+
+<details>
+<summary>스크립트를 실행할 수 없다는 메시지가 나올 때</summary>
+
+PowerShell에서 `Get-ExecutionPolicy`로 현재 정책을 확인하세요.
+
+- `RemoteSigned`이고 다운로드한 파일의 서명이 문제라면 출처와 파일 내용을 확인한 뒤, 신뢰할 수 있을 때만 `Unblock-File -LiteralPath .\backup.ps1`로 이 파일의 차단을 해제하세요.
+- `Restricted`는 스크립트 실행 자체를 막습니다. [PowerShell 실행 정책](https://learn.microsoft.com/ko-kr/powershell/module/microsoft.powershell.core/about/about_execution_policies?view=powershell-5.1)을 확인하세요. 조직에서 관리하는 PC는 담당자에게 문의하세요.
+
+</details>
+
+### 어떤 파일을 건너뛰나요?
+
+- 같은 경로에 있는 두 파일의 **수정 시각을 2초 단위로 비교**합니다. 백업이 더 최신이거나 시각이 같다고 판단하면 크기가 달라도 건너뜁니다. 짧은 간격으로 고친 내용은 빠질 수 있습니다. 파일 내용은 비교하지 않습니다.
+- 빈 폴더는 복사합니다. 정션(다른 폴더로 연결되는 경로), `System Volume Information`, `$RECYCLE.BIN`과 이 스크립트의 로그 폴더는 제외합니다. 원본과 백업은 링크를 거치지 않는 서로 다른 폴더로 지정하세요.
+- 드라이브 전체를 원본으로 지정하면 백업 폴더에 숨김·시스템 속성이 붙을 수 있습니다. 필요한 폴더를 골라 백업하는 편이 좋습니다.
+
+### 복사 결과와 로그 확인하기
+
+복사를 시작하면 화면에 로그 경로가 표시됩니다. 파일 탐색기 주소창에 `%LOCALAPPDATA%\SimpleBackup\Logs`를 입력해도 됩니다. **로그에는 건너뛴 파일까지 전체 경로가 남습니다.** 오류를 문의할 때는 개인 경로와 파일명을 가리고 필요한 부분만 공유하세요.
+
+화면에 표시되는 Robocopy 코드는 다음과 같이 읽습니다.
+
+- **코드 0~3**이면 복사 오류가 없습니다. 새로 복사한 파일이 없어도 정상입니다.
+- **코드 4~7**이면 서로 맞지 않는 항목이 있습니다. 같은 경로가 한쪽은 파일이고 다른 쪽은 폴더인지 확인하세요.
+- **코드 8 이상**이면 실패한 항목이 있습니다. 로그에서 오류를 찾아 저장 공간과 접근 권한 등을 확인하고 같은 명령을 다시 실행하세요.
+
+복사가 도중에 끊기면 백업에 불완전한 파일이 남을 수 있습니다. 원본을 보관한 채 같은 명령으로 다시 복사하고 해당 파일을 열어 확인하세요.
+
+[Robocopy 옵션과 종료 코드 설명](https://learn.microsoft.com/ko-kr/windows-server/administration/windows-commands/robocopy)
