@@ -196,3 +196,20 @@ run 0 sync
 [[ ! -e $share/filtered/files/Library && ! -e $share/filtered/files/Applications ]]
 cmp "$docs/sub/Library/nested" "$share/filtered/files/sub/Library/nested"
 cmp "$docs/메모.txt" "$share/filtered/files/메모.txt"
+
+# 홈을 원본으로 둔 예시에서 한 프로젝트의 빌드 결과만 제외합니다.
+mkdir -p "$HOME/Projects/"{demo,other}/build
+echo 제외 > "$HOME/Projects/demo/build/result.txt"
+echo 유지 > "$HOME/Projects/other/build/result.txt"
+echo 버전 > "$HOME/Projects/demo/uv.lock"
+run 0 setup "$mock_remote" projects
+run 0 preview
+[[ $output == *Projects/demo/build/result.txt* ]]
+sed -n 's|^#\(/Projects/demo/build/\)$|\1|p' "${script%/*}/mac-excludes.txt" >> "$state/excludes.txt"
+run 0 preview
+[[ $output != *Projects/demo/build/* && $output == *Projects/other/build/result.txt* && $output == *Projects/demo/uv.lock* ]]
+run 0 sync
+files="$share/projects/files"
+[[ ! -e $files/Projects/demo/build ]]
+cmp "$HOME/Projects/other/build/result.txt" "$files/Projects/other/build/result.txt"
+cmp "$HOME/Projects/demo/uv.lock" "$files/Projects/demo/uv.lock"

@@ -1,0 +1,7 @@
+# Mac에서 NAS 파일의 소유자나 그룹이 예상과 달리 nobody로 보일 때 확인하세요.
+# 이 Mac의 모든 NFSv4 공유에 영향을 주는 설정입니다. 정상이라면 바꾸지 마세요.
+# 아래 예에서 Mac은 user@id.example을 user라는 이름으로 조회합니다.
+# NAS의 NFSv4 도메인을 확인해 id.example을 그 값으로 바꾸세요.
+# /etc/nfs.conf에 아래 한 줄만 추가하거나 같은 항목의 기존 값을 수정하세요.
+# 원래 값을 복원하거나 추가한 줄을 지우세요. 지운 값은 재시동까지 남을 수 있습니다.
+nfs.client.default_nfs4domain = id.example
